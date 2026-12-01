@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 import { SessionStore } from '@/lib/storage';
-import { findChainByArtwork, getTargetStageForCorrectCount } from '@/lib/evolutions';
+import {
+  findChainKeyAndStages,
+  getTargetStageForCorrectCount,
+  getShinyUrlForCurrentAvatar,
+  STONE_CHOICES_BY_CHAIN,
+  StoneChoiceOption,
+} from '@/lib/evolutions';
 
 export async function POST(
   req: Request,
@@ -110,50 +116,84 @@ export async function POST(
 
     player.currentQuestionIndex = player.answers.length;
 
-    // 1. Check Pokémon Evolution based on total correct answers (4 -> Stage 2, 8 -> Stage 3)
+    // 1. Check Pokémon Evolution (4 -> Stage 2, 8 -> Stage 3, 12 -> Stage 4 Mega-Aura) & Shiny (5 streak!)
     let evolvedTo: {
       fromName: string;
       toName: string;
       fromArtwork: string;
       toArtwork: string;
+      pokeId: number;
       stage: number;
     } | null = null;
+    let stoneChoices: StoneChoiceOption[] | null = null;
+    let shinyUnlocked: { name: string; shinyArtwork: string; pokeId?: number } | null = null;
 
     if (isCorrect) {
+      // Shiny unlock on 5-answer streak!
+      if (player.streak >= 5 && !player.isShiny) {
+        player.isShiny = true;
+        player.avatar = getShinyUrlForCurrentAvatar(player.avatar);
+        const foundForShiny = findChainKeyAndStages(player.avatar);
+        const curStageInfo = foundForShiny?.chain[(player.evolutionStage || 1) - 1];
+        shinyUnlocked = {
+          name: player.evolutionName || curStageInfo?.name || 'Tu Pokémon',
+          shinyArtwork: player.avatar,
+          pokeId: curStageInfo?.shinyId,
+        };
+      }
+
       const totalCorrect = player.answers.filter((a) => a.isCorrect).length;
       const targetStage = getTargetStageForCorrectCount(totalCorrect);
       const currentStage = player.evolutionStage || 1;
+
+      if (targetStage >= 4 && !player.isMegaAura) {
+        player.isMegaAura = true;
+      }
+
       if (targetStage > currentStage) {
-        const chain = findChainByArtwork(player.avatar);
-        if (chain) {
-          const fromInfo = chain[currentStage - 1] || chain[0];
-          const toInfo = chain[targetStage - 1];
+        const found = findChainKeyAndStages(player.avatar);
+        if (found) {
+          const fromArtwork = player.avatar;
+          const fromInfo = found.chain[currentStage - 1] || found.chain[0];
+          const fromName = player.evolutionName || fromInfo.name;
+          const toInfo = found.chain[targetStage - 1];
+
+          // Offer interactive Evolutionary Stones at Stage 2 if available for this Pokémon!
+          if (targetStage === 2 && STONE_CHOICES_BY_CHAIN[found.key]) {
+            stoneChoices = STONE_CHOICES_BY_CHAIN[found.key];
+          }
+
           if (toInfo) {
-            player.avatar = toInfo.artwork;
+            const nextArt = player.isShiny ? toInfo.shinyArtwork : toInfo.artwork;
+            player.avatar = nextArt;
             player.evolutionStage = toInfo.stage;
             player.evolutionName = toInfo.name;
-            evolvedTo = {
-              fromName: fromInfo.name,
-              toName: toInfo.name,
-              fromArtwork: fromInfo.artwork,
-              toArtwork: toInfo.artwork,
-              stage: toInfo.stage,
-            };
+            if (!stoneChoices) {
+              evolvedTo = {
+                fromName,
+                toName: toInfo.name,
+                fromArtwork,
+                toArtwork: nextArt,
+                pokeId: toInfo.shinyId,
+                stage: toInfo.stage,
+              };
+            }
           }
         }
       }
     }
 
-    // 2. Cooperative Boss Damage (if Boss Mode is active)
+    // 2. Cooperative Boss Damage (Mega-Aura deals x1.5 Critical Damage!)
     let bossDamageDealt = 0;
     if (isCorrect && scoreEarned > 0 && session.boss && !session.boss.defeated) {
-      bossDamageDealt = scoreEarned;
-      session.boss.hp = Math.max(0, session.boss.hp - scoreEarned);
+      const dmg = player.isMegaAura ? Math.round(scoreEarned * 1.5) : scoreEarned;
+      bossDamageDealt = dmg;
+      session.boss.hp = Math.max(0, session.boss.hp - dmg);
       session.boss.lastHit = {
         id: 'hit_' + Math.random().toString(36).substring(2, 9),
         playerNickname: player.nickname,
         playerAvatar: player.avatar,
-        damage: scoreEarned,
+        damage: dmg,
         createdAt: Date.now(),
       };
       if (session.boss.hp === 0) {
@@ -181,6 +221,9 @@ export async function POST(
         totalQuestions: session.questions.length,
         isFinished: player.isFinished,
         evolvedTo,
+        stoneChoices,
+        shinyUnlocked,
+        isMegaAura: Boolean(player.isMegaAura),
         bossDamageDealt,
       }
     });

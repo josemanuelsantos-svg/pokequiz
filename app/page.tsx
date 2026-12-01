@@ -1,15 +1,24 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Zap, Sparkles, ArrowRight, Swords, ShieldCheck, Star } from 'lucide-react';
+import { Zap, Sparkles, ArrowRight, Swords, ShieldCheck, Star, BookOpen } from 'lucide-react';
 import { PokeballIcon } from '@/components/Pokeball';
+import { PokedexModal } from '@/components/PokedexModal';
+import { getStoredPokedex, POKEDEX_CATALOG } from '@/lib/pokedex';
 
 export default function HomePage() {
   const router = useRouter();
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
+  const [showPokedex, setShowPokedex] = useState(false);
+  const [unlockedCount, setUnlockedCount] = useState(0);
+
+  useEffect(() => {
+    const state = getStoredPokedex();
+    setUnlockedCount(POKEDEX_CATALOG.filter((p) => state.unlockedIds.includes(p.pokeId)).length);
+  }, [showPokedex]);
 
   const handleJoin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -31,8 +40,10 @@ export default function HomePage() {
         <PokeballIcon className="w-[460px] h-[460px]" />
       </div>
 
+      {showPokedex && <PokedexModal onClose={() => setShowPokedex(false)} />}
+
       {/* Top Navbar */}
-      <header className="max-w-6xl w-full mx-auto flex items-center justify-between py-2.5 px-4 rounded-2xl bg-slate-900/60 backdrop-blur-md border border-white/10 shadow-xl relative z-10">
+      <header className="max-w-6xl w-full mx-auto flex items-center justify-between py-2.5 px-4 rounded-2xl bg-slate-900/60 backdrop-blur-md border border-white/10 shadow-xl relative z-10 gap-2">
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-red-500 via-red-600 to-amber-500 flex items-center justify-center shadow-lg shadow-red-500/40 p-1.5 border-2 border-amber-300">
             <PokeballIcon className="w-full h-full" />
@@ -50,13 +61,25 @@ export default function HomePage() {
           </div>
         </div>
 
-        <Link
-          href="/teacher"
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-slate-950 font-black text-xs shadow-lg shadow-amber-400/25 transition-all cursor-pointer border-b-2 border-amber-600 font-pokemon uppercase tracking-wide"
-        >
-          <PokeballIcon className="w-4 h-4" />
-          <span>Laboratorio del Docente</span>
-        </Link>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowPokedex(true)}
+            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-black text-xs shadow-lg shadow-red-600/25 transition-all cursor-pointer border-b-2 border-red-800 font-pokemon uppercase tracking-wide"
+          >
+            <BookOpen className="w-4 h-4 text-amber-300" />
+            <span>Mi Pokédex ({unlockedCount}/{POKEDEX_CATALOG.length})</span>
+          </button>
+
+          <Link
+            href="/teacher"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-slate-950 font-black text-xs shadow-lg shadow-amber-400/25 transition-all cursor-pointer border-b-2 border-amber-600 font-pokemon uppercase tracking-wide"
+          >
+            <PokeballIcon className="w-4 h-4" />
+            <span className="hidden sm:inline">Laboratorio del Docente</span>
+            <span className="sm:hidden">Docente</span>
+          </Link>
+        </div>
       </header>
 
       {/* Main Content */}

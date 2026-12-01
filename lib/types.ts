@@ -76,8 +76,10 @@ export interface Player {
   lastActiveAt: number;
   attackCharges?: number;
   activeEffect?: ActiveAttackEffect | null;
-  evolutionStage?: 1 | 2 | 3;
+  evolutionStage?: 1 | 2 | 3 | 4;
   evolutionName?: string;
+  isShiny?: boolean;
+  isMegaAura?: boolean;
 }
 
 export type SessionStatus = 'waiting' | 'active' | 'finished';

@@ -1174,6 +1174,16 @@ export default function HostGamePage({ params }: { params: Promise<{ pin: string
                         <div>
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-black text-white text-sm font-pokemon">{player.nickname}</span>
+                            {player.isShiny && (
+                              <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 border border-white shadow font-pokemon">
+                                🌟 SHINY
+                              </span>
+                            )}
+                            {player.isMegaAura && (
+                              <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-gradient-to-r from-fuchsia-500 via-pink-500 to-cyan-400 text-white border border-white/70 shadow animate-pulse font-pokemon">
+                                🌈 MEGA-AURA x1.5
+                              </span>
+                            )}
                             {player.evolutionStage && player.evolutionStage >= 2 && (
                               <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40 font-pokemon">
                                 ✨ {player.evolutionName || `Fase ${player.evolutionStage}`}

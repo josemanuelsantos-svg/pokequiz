@@ -1,10 +1,27 @@
-const art = (id: number) =>
+export const art = (id: number) =>
   `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
 
+export const shinyArt = (id: number) =>
+  `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/shiny/${id}.png`;
+
 export interface EvolutionStageInfo {
-  stage: 1 | 2 | 3;
+  stage: 1 | 2 | 3 | 4;
+  pokeId: number;
+  shinyId: number; // Guaranteed valid shiny artwork ID in PokeAPI (1..1010)
   name: string;
   artwork: string;
+  shinyArtwork: string;
+}
+
+export interface StoneChoiceOption {
+  stoneName: string;
+  stoneEmoji: string;
+  pokeId: number;
+  shinyId: number;
+  targetName: string;
+  artwork: string;
+  shinyArtwork: string;
+  colorClass: string;
 }
 
 export interface BossPreset {
@@ -34,7 +51,7 @@ export const BOSS_PRESETS: BossPreset[] = [
     id: 'charizard',
     name: 'Charizard Gigamax',
     title: 'Señor de las Llamas',
-    artwork: art(6),
+    artwork: art(10196),
     accentClass: 'from-red-600 via-orange-600 to-amber-600',
   },
   {
@@ -46,80 +63,249 @@ export const BOSS_PRESETS: BossPreset[] = [
   },
 ];
 
-// Evolution chains mapped by initial avatar artwork URL (or avatar id)
-export const EVOLUTION_CHAINS: Record<string, [EvolutionStageInfo, EvolutionStageInfo, EvolutionStageInfo]> = {
+function mkStage(stage: 1 | 2 | 3 | 4, pokeId: number, name: string, shinyFallbackId?: number): EvolutionStageInfo {
+  const sId = shinyFallbackId ?? (pokeId <= 1010 ? pokeId : 6);
+  return {
+    stage,
+    pokeId,
+    shinyId: sId,
+    name,
+    artwork: art(pokeId),
+    shinyArtwork: shinyArt(sId),
+  };
+}
+
+export const EVOLUTION_CHAINS: Record<string, [EvolutionStageInfo, EvolutionStageInfo, EvolutionStageInfo, EvolutionStageInfo]> = {
   pikachu: [
-    { stage: 1, name: 'Pikachu', artwork: art(25) },
-    { stage: 2, name: 'Raichu', artwork: art(26) },
-    { stage: 3, name: 'Raichu Alola', artwork: art(10100) },
+    mkStage(1, 25, 'Pikachu', 25),
+    mkStage(2, 26, 'Raichu', 26),
+    mkStage(3, 10100, 'Raichu Alola', 26),
+    mkStage(4, 10199, 'Pikachu Gigamax', 25),
   ],
   charmander: [
-    { stage: 1, name: 'Charmander', artwork: art(4) },
-    { stage: 2, name: 'Charmeleon', artwork: art(5) },
-    { stage: 3, name: 'Charizard', artwork: art(6) },
+    mkStage(1, 4, 'Charmander', 4),
+    mkStage(2, 5, 'Charmeleon', 5),
+    mkStage(3, 6, 'Charizard', 6),
+    mkStage(4, 10196, 'Charizard Gigamax', 6),
   ],
   squirtle: [
-    { stage: 1, name: 'Squirtle', artwork: art(7) },
-    { stage: 2, name: 'Wartortle', artwork: art(8) },
-    { stage: 3, name: 'Blastoise', artwork: art(9) },
+    mkStage(1, 7, 'Squirtle', 7),
+    mkStage(2, 8, 'Wartortle', 8),
+    mkStage(3, 9, 'Blastoise', 9),
+    mkStage(4, 10197, 'Blastoise Gigamax', 9),
   ],
   bulbasaur: [
-    { stage: 1, name: 'Bulbasaur', artwork: art(1) },
-    { stage: 2, name: 'Ivysaur', artwork: art(2) },
-    { stage: 3, name: 'Venusaur', artwork: art(3) },
+    mkStage(1, 1, 'Bulbasaur', 1),
+    mkStage(2, 2, 'Ivysaur', 2),
+    mkStage(3, 3, 'Venusaur', 3),
+    mkStage(4, 10195, 'Venusaur Gigamax', 3),
   ],
   eevee: [
-    { stage: 1, name: 'Eevee', artwork: art(133) },
-    { stage: 2, name: 'Jolteon', artwork: art(135) },
-    { stage: 3, name: 'Sylveon', artwork: art(700) },
+    mkStage(1, 133, 'Eevee', 133),
+    mkStage(2, 135, 'Jolteon', 135),
+    mkStage(3, 700, 'Sylveon', 700),
+    mkStage(4, 10205, 'Eevee Gigamax', 133),
   ],
   gengar: [
-    { stage: 1, name: 'Gengar', artwork: art(94) },
-    { stage: 2, name: 'Mega Gengar', artwork: art(10038) },
-    { stage: 3, name: 'Gengar Gigamax', artwork: art(10202) },
+    mkStage(1, 94, 'Gengar', 94),
+    mkStage(2, 10038, 'Mega Gengar', 94),
+    mkStage(3, 10202, 'Gengar Gigamax', 94),
+    mkStage(4, 10202, 'Gengar Gigamax Supremo', 94),
   ],
   snorlax: [
-    { stage: 1, name: 'Snorlax', artwork: art(143) },
-    { stage: 2, name: 'Snorlax Gigamax', artwork: art(10206) },
-    { stage: 3, name: 'Snorlax Legendario', artwork: art(10206) },
+    mkStage(1, 143, 'Snorlax', 143),
+    mkStage(2, 10206, 'Snorlax Gigamax', 143),
+    mkStage(3, 10206, 'Snorlax Titán', 143),
+    mkStage(4, 10206, 'Snorlax Mega-Aura', 143),
   ],
   lucario: [
-    { stage: 1, name: 'Lucario', artwork: art(448) },
-    { stage: 2, name: 'Mega Lucario', artwork: art(10059) },
-    { stage: 3, name: 'Lucario Aura Suprema', artwork: art(10059) },
+    mkStage(1, 448, 'Lucario', 448),
+    mkStage(2, 10059, 'Mega Lucario', 448),
+    mkStage(3, 10059, 'Lucario Maestro', 448),
+    mkStage(4, 10059, 'Lucario Mega-Aura', 448),
   ],
   jigglypuff: [
-    { stage: 1, name: 'Jigglypuff', artwork: art(39) },
-    { stage: 2, name: 'Wigglytuff', artwork: art(40) },
-    { stage: 3, name: 'Wigglytuff Estrella', artwork: art(40) },
+    mkStage(1, 39, 'Jigglypuff', 39),
+    mkStage(2, 40, 'Wigglytuff', 40),
+    mkStage(3, 985, 'Colagrito Ancestral', 985),
+    mkStage(4, 985, 'Colagrito Mega-Aura', 985),
   ],
   mewtwo: [
-    { stage: 1, name: 'Mewtwo', artwork: art(150) },
-    { stage: 2, name: 'Mega Mewtwo X', artwork: art(10043) },
-    { stage: 3, name: 'Mega Mewtwo Y', artwork: art(10044) },
+    mkStage(1, 150, 'Mewtwo', 150),
+    mkStage(2, 10043, 'Mega Mewtwo X', 150),
+    mkStage(3, 10044, 'Mega Mewtwo Y', 150),
+    mkStage(4, 10044, 'Mewtwo Cósmico', 150),
   ],
   piplup: [
-    { stage: 1, name: 'Piplup', artwork: art(393) },
-    { stage: 2, name: 'Prinplup', artwork: art(394) },
-    { stage: 3, name: 'Empoleon', artwork: art(395) },
+    mkStage(1, 393, 'Piplup', 393),
+    mkStage(2, 394, 'Prinplup', 394),
+    mkStage(3, 395, 'Empoleon', 395),
+    mkStage(4, 395, 'Empoleon Emperador', 395),
   ],
   rowlet: [
-    { stage: 1, name: 'Rowlet', artwork: art(722) },
-    { stage: 2, name: 'Dartrix', artwork: art(723) },
-    { stage: 3, name: 'Decidueye', artwork: art(724) },
+    mkStage(1, 722, 'Rowlet', 722),
+    mkStage(2, 723, 'Dartrix', 723),
+    mkStage(3, 724, 'Decidueye', 724),
+    mkStage(4, 724, 'Decidueye Arquero Supremo', 724),
   ],
 };
 
-export function findChainByArtwork(currentArtwork: string): [EvolutionStageInfo, EvolutionStageInfo, EvolutionStageInfo] | null {
-  for (const chain of Object.values(EVOLUTION_CHAINS)) {
-    if (chain.some((s) => s.artwork === currentArtwork)) {
-      return chain;
+// Interactive Evolutionary Stones for Eevee, Pikachu & Mewtwo!
+export const STONE_CHOICES_BY_CHAIN: Record<string, StoneChoiceOption[]> = {
+  eevee: [
+    {
+      stoneName: 'Piedra Fuego',
+      stoneEmoji: '🔥',
+      pokeId: 136,
+      shinyId: 136,
+      targetName: 'Flareon',
+      artwork: art(136),
+      shinyArtwork: shinyArt(136),
+      colorClass: 'border-orange-400 bg-orange-500/20 text-orange-200 hover:bg-orange-500/35',
+    },
+    {
+      stoneName: 'Piedra Agua',
+      stoneEmoji: '💧',
+      pokeId: 134,
+      shinyId: 134,
+      targetName: 'Vaporeon',
+      artwork: art(134),
+      shinyArtwork: shinyArt(134),
+      colorClass: 'border-sky-400 bg-sky-500/20 text-sky-200 hover:bg-sky-500/35',
+    },
+    {
+      stoneName: 'Piedra Trueno',
+      stoneEmoji: '⚡',
+      pokeId: 135,
+      shinyId: 135,
+      targetName: 'Jolteon',
+      artwork: art(135),
+      shinyArtwork: shinyArt(135),
+      colorClass: 'border-amber-400 bg-amber-400/20 text-amber-200 hover:bg-amber-400/35',
+    },
+    {
+      stoneName: 'Piedra Solar',
+      stoneEmoji: '☀️',
+      pokeId: 196,
+      shinyId: 196,
+      targetName: 'Espeon',
+      artwork: art(196),
+      shinyArtwork: shinyArt(196),
+      colorClass: 'border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-200 hover:bg-fuchsia-500/35',
+    },
+    {
+      stoneName: 'Piedra Lunar',
+      stoneEmoji: '🌙',
+      pokeId: 197,
+      shinyId: 197,
+      targetName: 'Umbreon',
+      artwork: art(197),
+      shinyArtwork: shinyArt(197),
+      colorClass: 'border-indigo-400 bg-indigo-500/20 text-indigo-200 hover:bg-indigo-500/35',
+    },
+    {
+      stoneName: 'Lazo Hada',
+      stoneEmoji: '🎀',
+      pokeId: 700,
+      shinyId: 700,
+      targetName: 'Sylveon',
+      artwork: art(700),
+      shinyArtwork: shinyArt(700),
+      colorClass: 'border-pink-400 bg-pink-500/20 text-pink-200 hover:bg-pink-500/35',
+    },
+  ],
+  pikachu: [
+    {
+      stoneName: 'Piedra Trueno',
+      stoneEmoji: '⚡',
+      pokeId: 26,
+      shinyId: 26,
+      targetName: 'Raichu Kanto',
+      artwork: art(26),
+      shinyArtwork: shinyArt(26),
+      colorClass: 'border-amber-400 bg-amber-400/20 text-amber-200 hover:bg-amber-400/35',
+    },
+    {
+      stoneName: 'Piedra Alola',
+      stoneEmoji: '🌊',
+      pokeId: 10100,
+      shinyId: 26,
+      targetName: 'Raichu Surfista Alola',
+      artwork: art(10100),
+      shinyArtwork: shinyArt(26),
+      colorClass: 'border-cyan-400 bg-cyan-500/20 text-cyan-200 hover:bg-cyan-500/35',
+    },
+  ],
+  mewtwo: [
+    {
+      stoneName: 'Mewtwoita X',
+      stoneEmoji: '🥊',
+      pokeId: 10043,
+      shinyId: 150,
+      targetName: 'Mega Mewtwo X',
+      artwork: art(10043),
+      shinyArtwork: shinyArt(150),
+      colorClass: 'border-indigo-400 bg-indigo-500/20 text-indigo-200 hover:bg-indigo-500/35',
+    },
+    {
+      stoneName: 'Mewtwoita Y',
+      stoneEmoji: '🔮',
+      pokeId: 10044,
+      shinyId: 150,
+      targetName: 'Mega Mewtwo Y',
+      artwork: art(10044),
+      shinyArtwork: shinyArt(150),
+      colorClass: 'border-fuchsia-400 bg-fuchsia-500/20 text-fuchsia-200 hover:bg-fuchsia-500/35',
+    },
+  ],
+};
+
+// Also recognize stone evolutions when looking up a player's chain!
+export function findChainKeyAndStages(
+  currentArtwork: string
+): { key: string; chain: [EvolutionStageInfo, EvolutionStageInfo, EvolutionStageInfo, EvolutionStageInfo] } | null {
+  for (const [key, chain] of Object.entries(EVOLUTION_CHAINS)) {
+    if (chain.some((s) => s.artwork === currentArtwork || s.shinyArtwork === currentArtwork)) {
+      return { key, chain };
+    }
+  }
+  for (const [key, stones] of Object.entries(STONE_CHOICES_BY_CHAIN)) {
+    if (stones.some((st) => st.artwork === currentArtwork || st.shinyArtwork === currentArtwork)) {
+      return { key, chain: EVOLUTION_CHAINS[key] };
     }
   }
   return null;
 }
 
-export function getTargetStageForCorrectCount(correctCount: number): 1 | 2 | 3 {
+export function findChainByArtwork(currentArtwork: string) {
+  return findChainKeyAndStages(currentArtwork)?.chain || null;
+}
+
+export function extractPokeIdFromUrl(url?: string): number | null {
+  if (!url) return null;
+  const m = url.match(/\/(\d+)\.png$/);
+  return m ? Number(m[1]) : null;
+}
+
+export function getShinyUrlForCurrentAvatar(currentArtwork: string): string {
+  const found = findChainKeyAndStages(currentArtwork);
+  if (found) {
+    const matchingStage = found.chain.find(
+      (s) => s.artwork === currentArtwork || s.shinyArtwork === currentArtwork
+    );
+    if (matchingStage) return matchingStage.shinyArtwork;
+    const stoneMatch = STONE_CHOICES_BY_CHAIN[found.key]?.find(
+      (st) => st.artwork === currentArtwork || st.shinyArtwork === currentArtwork
+    );
+    if (stoneMatch) return stoneMatch.shinyArtwork;
+  }
+  const id = extractPokeIdFromUrl(currentArtwork);
+  if (id && id <= 1010) return shinyArt(id);
+  return currentArtwork;
+}
+
+export function getTargetStageForCorrectCount(correctCount: number): 1 | 2 | 3 | 4 {
+  if (correctCount >= 12) return 4;
   if (correctCount >= 8) return 3;
   if (correctCount >= 4) return 2;
   return 1;

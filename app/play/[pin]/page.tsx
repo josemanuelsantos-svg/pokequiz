@@ -16,7 +16,11 @@ import { PokeballIcon } from '@/components/Pokeball';
 import { getRewardForRank } from '@/lib/rewards';
 import { AttackOverlay, AttackAnimationData } from '@/components/AttackOverlay';
 import { EvolutionOverlay, EvolutionEventData } from '@/components/EvolutionOverlay';
+import { StoneSelectorModal } from '@/components/StoneSelectorModal';
+import { PokeballCatchGame } from '@/components/PokeballCatchGame';
 import { REGION_TEAMS, WEATHER_CONFIG } from '@/lib/teams';
+import { StoneChoiceOption, extractPokeIdFromUrl } from '@/lib/evolutions';
+import { unlockPokemonInPokedex } from '@/lib/pokedex';
 
 // Deterministic hash-based shuffle so each student gets a stable, unique order
 function seededShuffle<T>(arr: T[], seedStr: string): T[] {
@@ -107,6 +111,8 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
   const [isShaking, setIsShaking] = useState(false);
   const [attackAnimation, setAttackAnimation] = useState<AttackAnimationData | null>(null);
   const [evolutionEvent, setEvolutionEvent] = useState<EvolutionEventData | null>(null);
+  const [pendingStoneChoices, setPendingStoneChoices] = useState<StoneChoiceOption[] | null>(null);
+  const [shinyBanner, setShinyBanner] = useState<{ name: string; shinyArtwork: string } | null>(null);
   const [selectedTargetId, setSelectedTargetId] = useState<string>('');
   const [paralysisTaps, setParalysisTaps] = useState<number>(0);
   const lastWeatherActivatedAtRef = useRef<number>(0);
@@ -455,6 +461,7 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
       if (data.success && data.data?.playerId) {
         const id = data.data.playerId;
         setPlayerId(id);
+        unlockPokemonInPokedex(extractPokeIdFromUrl(selectedAvatar.artwork), false);
         if (typeof window !== 'undefined') {
           sessionStorage.setItem(`pokequiz_${pin}_player`, id);
         }
@@ -495,8 +502,18 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
       const data = await res.json();
       if (data.success) {
         setFeedback(data.data);
-        if (data.data.evolvedTo) {
+        if (data.data.shinyUnlocked) {
+          setShinyBanner(data.data.shinyUnlocked);
+          unlockPokemonInPokedex(data.data.shinyUnlocked.pokeId || extractPokeIdFromUrl(data.data.shinyUnlocked.shinyArtwork), true);
+          sounds.playFanfare();
+          confetti({ particleCount: 110, spread: 90, origin: { y: 0.5 } });
+          setTimeout(() => setShinyBanner(null), 3500);
+        }
+        if (data.data.stoneChoices && data.data.stoneChoices.length > 0) {
+          setPendingStoneChoices(data.data.stoneChoices);
+        } else if (data.data.evolvedTo) {
           setEvolutionEvent(data.data.evolvedTo);
+          unlockPokemonInPokedex(data.data.evolvedTo.pokeId || extractPokeIdFromUrl(data.data.evolvedTo.toArtwork), Boolean(myPlayer?.isShiny || data.data.shinyUnlocked));
           sounds.playFanfare();
           confetti({ particleCount: 90, spread: 80, origin: { y: 0.55 } });
           setTimeout(() => setEvolutionEvent(null), 3200);
@@ -602,6 +619,45 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
   return (
     <div className="min-h-screen bg-pokemon-pattern text-slate-100 flex flex-col justify-between p-3 sm:p-6 select-none relative overflow-hidden">
       {evolutionEvent && <EvolutionOverlay data={evolutionEvent} />}
+      {pendingStoneChoices && (
+        <StoneSelectorModal
+          choices={pendingStoneChoices}
+          isShiny={Boolean(myPlayer?.isShiny || shinyBanner)}
+          onSkip={() => setPendingStoneChoices(null)}
+          onSelect={async (opt) => {
+            try {
+              const res = await fetch(`/api/sessions/${pin}/evolve-choice`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ playerId, pokeId: opt.pokeId }),
+              });
+              const d = await res.json();
+              setPendingStoneChoices(null);
+              if (d.success && d.data) {
+                unlockPokemonInPokedex(d.data.pokeId, Boolean(d.data.isShiny));
+                setEvolutionEvent(d.data);
+                sounds.playFanfare();
+                confetti({ particleCount: 95, spread: 85, origin: { y: 0.55 } });
+                setTimeout(() => setEvolutionEvent(null), 3200);
+                fetchSession();
+              }
+            } catch {
+              setPendingStoneChoices(null);
+            }
+          }}
+        />
+      )}
+      {shinyBanner && (
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 pointer-events-none animate-clash-pop bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-500 text-slate-950 border-4 border-white rounded-2xl px-4 py-2.5 shadow-2xl flex items-center gap-3">
+          <img src={shinyBanner.shinyArtwork} alt={shinyBanner.name} className="w-12 h-12 object-contain" />
+          <div className="text-left">
+            <span className="text-[10px] font-pixel uppercase block">🌟 ¡RACHA DE 5! ¡VARIOCOLOR!</span>
+            <span className="text-xs sm:text-sm font-black font-pokemon">
+              ¡Tu {shinyBanner.name} ahora es SHINY! ✨
+            </span>
+          </div>
+        </div>
+      )}
       {/* Audio controls */}
       <div className="absolute top-4 right-4 z-20 flex items-center gap-2">
         <button
@@ -819,6 +875,14 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
                           <span className="text-[9px] font-pixel bg-amber-400 text-slate-950 px-1.5 py-0.5 rounded">
                             Nv.{trainerLevel}
                           </span>
+                          {myPlayer?.isShiny && (
+                            <span className="text-[10px]" title="¡Pokémon Shiny!">🌟</span>
+                          )}
+                          {myPlayer?.isMegaAura && (
+                            <span className="text-[8px] font-pixel bg-fuchsia-500 text-white px-1 py-0.5 rounded animate-pulse">
+                              MEGA
+                            </span>
+                          )}
                         </div>
                         <div className="flex items-center gap-1.5 mt-1">
                           <span className="text-[8px] font-pixel text-emerald-400">PS</span>
@@ -1298,6 +1362,14 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
               </div>
             </div>
           </div>
+
+          {/* Wild Pokémon Pokéball Catch Minigame (if >= 50% accuracy) */}
+          {(() => {
+            const correct = myPlayer?.answers.filter((a) => a.isCorrect).length || 0;
+            const pct = session.questions.length > 0 ? Math.round((correct / session.questions.length) * 100) : 0;
+            if (pct < 50) return null;
+            return <PokeballCatchGame accuracyPct={pct} />;
+          })()}
 
           {/* RECAP ACCORDION: REVIEW ANSWERS */}
           {myPlayer && myPlayer.answers.length > 0 && (
