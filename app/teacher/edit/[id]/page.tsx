@@ -37,24 +37,80 @@ export default function QuizEditorPage({ params }: { params: Promise<{ id: strin
   const [aiCount, setAiCount] = useState(5);
   const [generatingAi, setGeneratingAi] = useState(false);
 
+  const persistLocalQuiz = (q: Quiz) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const rawLocal = localStorage.getItem('pokequiz_custom_quizzes_v3');
+      const localList: Quiz[] = rawLocal ? JSON.parse(rawLocal) : [];
+      const idx = localList.findIndex(item => item.id === q.id);
+      if (idx >= 0) {
+        localList[idx] = q;
+      } else {
+        localList.unshift(q);
+      }
+      localStorage.setItem('pokequiz_custom_quizzes_v3', JSON.stringify(localList));
+    } catch {
+      // ignore
+    }
+  };
+
   const handleGenerateAi = async () => {
     if (!aiTopic.trim()) return;
     try {
       setGeneratingAi(true);
+      const topicText = aiTopic.trim();
       const res = await fetch('/api/generate-questions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: aiTopic.trim(), count: aiCount })
+        body: JSON.stringify({ topic: topicText, count: aiCount })
       });
       const data = await res.json();
       if (data.success && data.data?.length > 0) {
-        setQuiz(prev => ({
-          ...prev,
-          questions: [...prev.questions, ...data.data]
-        }));
+        const isOnlyPlaceholder =
+          quiz.questions.length === 1 &&
+          quiz.questions[0].text === '¿Cuál es la respuesta correcta a esta pregunta?';
+
+        const nextQuestions = isOnlyPlaceholder
+          ? data.data
+          : [...quiz.questions, ...data.data];
+
+        const nextTitle =
+          quiz.title === 'Nuevo Desafío Pokémon' || !quiz.title.trim()
+            ? `Desafío: ${topicText}`
+            : quiz.title;
+
+        const updatedQuiz: Quiz = {
+          ...quiz,
+          title: nextTitle,
+          questions: nextQuestions,
+          updatedAt: Date.now(),
+        };
+
+        setQuiz(updatedQuiz);
         setShowAiModal(false);
         setAiTopic('');
-        setActiveQuestionIdx(quiz.questions.length);
+        setActiveQuestionIdx(isOnlyPlaceholder ? 0 : quiz.questions.length);
+
+        // Auto-save immediately to both localStorage and server so generated quizzes are never lost
+        persistLocalQuiz(updatedQuiz);
+        try {
+          const saveRes = await fetch('/api/quizzes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(updatedQuiz),
+          });
+          const saveData = await saveRes.json();
+          if (saveData.success && saveData.data) {
+            persistLocalQuiz(saveData.data);
+            setSavedSuccess(true);
+            setTimeout(() => setSavedSuccess(false), 2500);
+            if (isNew) {
+              router.replace(`/teacher/edit/${saveData.data.id}`);
+            }
+          }
+        } catch {
+          // Already persisted in localStorage
+        }
       } else {
         alert(data.error || 'No se pudieron generar preguntas');
       }
@@ -359,29 +415,22 @@ export default function QuizEditorPage({ params }: { params: Promise<{ id: strin
 
     try {
       setSaving(true);
+      const quizToSave: Quiz = {
+        ...quiz,
+        updatedAt: Date.now(),
+      };
+      setQuiz(quizToSave);
+      persistLocalQuiz(quizToSave);
+
       const res = await fetch('/api/quizzes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(quiz)
+        body: JSON.stringify(quizToSave)
       });
       const data = await res.json();
       if (data.success) {
         const savedQuiz: Quiz = data.data;
-        if (typeof window !== 'undefined') {
-          try {
-            const rawLocal = localStorage.getItem('pokequiz_custom_quizzes_v3');
-            const localList: Quiz[] = rawLocal ? JSON.parse(rawLocal) : [];
-            const idx = localList.findIndex(q => q.id === savedQuiz.id);
-            if (idx >= 0) {
-              localList[idx] = savedQuiz;
-            } else {
-              localList.unshift(savedQuiz);
-            }
-            localStorage.setItem('pokequiz_custom_quizzes_v3', JSON.stringify(localList));
-          } catch {
-            // ignore
-          }
-        }
+        persistLocalQuiz(savedQuiz);
         setSavedSuccess(true);
         setTimeout(() => setSavedSuccess(false), 2500);
         if (isNew) {

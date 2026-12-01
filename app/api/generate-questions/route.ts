@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { Question } from '@/lib/types';
+import { INITIAL_QUIZZES } from '@/lib/sample-data';
 
 const art = (id: number) =>
   `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
@@ -446,12 +447,150 @@ const TEMPLATES: Record<string, Omit<Question, 'id'>[]> = {
   ],
 };
 
+function normalizeText(str: string): string {
+  return str
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+async function generateWithGemini(topic: string, count: number): Promise<Question[] | null> {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (!apiKey) return null;
+
+  const pokeIds = [25, 6, 9, 3, 133, 144, 145, 146, 150, 448, 376, 131];
+  const prompt = `Eres un maestro experto de 4.º de Primaria en España (LOMLOE).
+Genera exactamente ${count} preguntas tipo test sobre el tema: "${topic}".
+Devuelve ÚNICAMENTE un array JSON válido (sin markdown ni texto extra) donde cada elemento tenga:
+- "text": enunciado claro adecuado para niños de 9-10 años
+- "explanation": breve explicación didáctica (1 frase)
+- "options": array de exactamente 4 objetos { "text": string, "isCorrect": boolean } con exactamente 1 opción verdadera.`;
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.7,
+          },
+        }),
+      }
+    );
+
+    if (!res.ok) return null;
+    const json = await res.json();
+    const rawText: string | undefined = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!rawText) return null;
+
+    const parsed = JSON.parse(rawText);
+    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+
+    return parsed.slice(0, count).map((item, idx) => {
+      const rawOpts = Array.isArray(item.options) ? item.options.slice(0, 4) : [];
+      const hasCorrect = rawOpts.some((o: { isCorrect?: boolean }) => Boolean(o.isCorrect));
+      return {
+        id: uid(),
+        text: String(item.text || `Pregunta ${idx + 1} sobre ${topic}`),
+        image: art(pokeIds[idx % pokeIds.length]),
+        timeLimit: 30,
+        points: 1000,
+        explanation: item.explanation ? String(item.explanation) : undefined,
+        options: rawOpts.map((o: { text?: string; isCorrect?: boolean }, oIdx: number) => ({
+          id: oid(),
+          text: String(o.text || `Opción ${oIdx + 1}`),
+          isCorrect: hasCorrect ? Boolean(o.isCorrect) : oIdx === 0,
+        })),
+      };
+    });
+  } catch {
+    return null;
+  }
+}
+
+function searchExistingBank(topicNorm: string, count: number): Question[] {
+  const words = topicNorm
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3 && !['para', 'sobre', 'con', 'los', 'las', 'del', 'una', 'unos'].includes(w));
+
+  const scored: { q: Omit<Question, 'id'>; score: number }[] = [];
+
+  for (const quiz of INITIAL_QUIZZES) {
+    const quizCtx = normalizeText(`${quiz.title} ${quiz.description} ${quiz.category}`);
+    for (const q of quiz.questions) {
+      const qCtx = normalizeText(`${q.text} ${q.explanation || ''}`);
+      let score = 0;
+      if (qCtx.includes(topicNorm)) score += 10;
+      if (quizCtx.includes(topicNorm)) score += 6;
+      for (const w of words) {
+        if (qCtx.includes(w)) score += 4;
+        if (quizCtx.includes(w)) score += 2;
+      }
+      if (score > 0) {
+        scored.push({ q, score });
+      }
+    }
+  }
+
+  for (const [cat, list] of Object.entries(TEMPLATES)) {
+    const catNorm = normalizeText(cat);
+    for (const q of list) {
+      const qCtx = normalizeText(`${q.text} ${q.explanation || ''}`);
+      let score = 0;
+      if (qCtx.includes(topicNorm)) score += 9;
+      if (catNorm.includes(topicNorm)) score += 5;
+      for (const w of words) {
+        if (qCtx.includes(w)) score += 4;
+        if (catNorm.includes(w)) score += 2;
+      }
+      if (score > 0) {
+        scored.push({ q, score });
+      }
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score || Math.random() - 0.5);
+
+  // Deduplicate by question text
+  const seen = new Set<string>();
+  const picked: Question[] = [];
+  for (const item of scored) {
+    if (seen.has(item.q.text)) continue;
+    seen.add(item.q.text);
+    picked.push({
+      ...item.q,
+      id: uid(),
+      timeLimit: item.q.timeLimit || 30,
+      options: item.q.options.map((o) => ({ ...o, id: oid() })),
+    });
+    if (picked.length >= count) break;
+  }
+  return picked;
+}
+
 export async function POST(req: Request) {
   try {
     const { topic, count = 5 } = await req.json();
-    const cleanTopic = (topic || '').toLowerCase().trim();
-    const safeCount = Math.min(10, Math.max(1, Number(count) || 5));
+    const rawTopic = String(topic || '').trim();
+    const cleanTopic = normalizeText(rawTopic);
+    const safeCount = Math.min(20, Math.max(1, Number(count) || 5));
 
+    if (!cleanTopic) {
+      return NextResponse.json({ success: false, error: 'Escribe un tema para generar preguntas.' }, { status: 400 });
+    }
+
+    // 1. Try real Gemini AI generation if API key is configured
+    const aiQuestions = await generateWithGemini(rawTopic, safeCount);
+    if (aiQuestions && aiQuestions.length > 0) {
+      return NextResponse.json({ success: true, data: aiQuestions, source: 'gemini' });
+    }
+
+    // 2. Smart search across all 4th-grade questions & math generator
     let generated: Question[] = [];
 
     if (
@@ -463,93 +602,43 @@ export async function POST(req: Request) {
       cleanTopic.includes('fracci') ||
       cleanTopic.includes('sum') ||
       cleanTopic.includes('rest') ||
-      cleanTopic.includes('numer')
+      cleanTopic.includes('numer') ||
+      cleanTopic.includes('roman') ||
+      cleanTopic.includes('propiedad')
     ) {
-      generated = buildMathQuestions(safeCount, cleanTopic);
-    } else if (
-      cleanTopic.includes('lengua') ||
-      cleanTopic.includes('ortograf') ||
-      cleanTopic.includes('gramat') ||
-      cleanTopic.includes('verbo') ||
-      cleanTopic.includes('tilde') ||
-      cleanTopic.includes('palabra')
-    ) {
-      generated = TEMPLATES.lengua.slice(0, safeCount).map((q) => ({
-        ...q,
-        id: uid(),
-        options: q.options.map((o) => ({ ...o, id: oid() })),
-      }));
-    } else if (
-      cleanTopic.includes('ingl') ||
-      cleanTopic.includes('english') ||
-      cleanTopic.includes('vocab')
-    ) {
-      generated = TEMPLATES.ingles.slice(0, safeCount).map((q) => ({
-        ...q,
-        id: uid(),
-        options: q.options.map((o) => ({ ...o, id: oid() })),
-      }));
-    } else if (
-      cleanTopic.includes('cien') ||
-      cleanTopic.includes('natu') ||
-      cleanTopic.includes('bio') ||
-      cleanTopic.includes('plant') ||
-      cleanTopic.includes('animal') ||
-      cleanTopic.includes('cuerpo') ||
-      cleanTopic.includes('solar') ||
-      cleanTopic.includes('planeta') ||
-      cleanTopic.includes('universo') ||
-      cleanTopic.includes('fotosint')
-    ) {
-      generated = TEMPLATES.ciencias.slice(0, safeCount).map((q) => ({
-        ...q,
-        id: uid(),
-        options: q.options.map((o) => ({ ...o, id: oid() })),
-      }));
-    } else if (
-      cleanTopic.includes('hist') ||
-      cleanTopic.includes('geog') ||
-      cleanTopic.includes('social') ||
-      cleanTopic.includes('espa') ||
-      cleanTopic.includes('rio') ||
-      cleanTopic.includes('mapa') ||
-      cleanTopic.includes('egipt')
-    ) {
-      generated = TEMPLATES.geografia_historia.slice(0, safeCount).map((q) => ({
-        ...q,
-        id: uid(),
-        options: q.options.map((o) => ({ ...o, id: oid() })),
-      }));
-    } else if (
-      cleanTopic.includes('poke') ||
-      cleanTopic.includes('gimnasio') ||
-      cleanTopic.includes('pikachu') ||
-      cleanTopic.includes('eevee')
-    ) {
-      generated = TEMPLATES.pokemon.slice(0, safeCount).map((q) => ({
-        ...q,
-        id: uid(),
-        options: q.options.map((o) => ({ ...o, id: oid() })),
-      }));
+      const bankMatches = searchExistingBank(cleanTopic, Math.ceil(safeCount / 2));
+      const mathGen = buildMathQuestions(safeCount, cleanTopic);
+      generated = [...bankMatches, ...mathGen].slice(0, safeCount);
     } else {
-      // Mixed educational sampler if topic is generic
-      const mixedPool = [
-        ...TEMPLATES.ciencias,
-        ...TEMPLATES.lengua,
-        ...TEMPLATES.geografia_historia,
-        ...TEMPLATES.pokemon,
-      ];
-      generated = mixedPool
-        .sort(() => Math.random() - 0.5)
-        .slice(0, safeCount)
-        .map((q) => ({
-          ...q,
-          id: uid(),
-          options: q.options.map((o) => ({ ...o, id: oid() })),
-        }));
+      generated = searchExistingBank(cleanTopic, safeCount);
+
+      if (generated.length < safeCount) {
+        const fallbackPool =
+          cleanTopic.includes('lengua') || cleanTopic.includes('ortograf') || cleanTopic.includes('gramat')
+            ? TEMPLATES.lengua
+            : cleanTopic.includes('ingl') || cleanTopic.includes('english')
+              ? TEMPLATES.ingles
+              : cleanTopic.includes('cien') || cleanTopic.includes('natu')
+                ? TEMPLATES.ciencias
+                : cleanTopic.includes('hist') || cleanTopic.includes('geog') || cleanTopic.includes('social')
+                  ? TEMPLATES.geografia_historia
+                  : [...TEMPLATES.lengua, ...TEMPLATES.ciencias, ...TEMPLATES.geografia_historia];
+
+        const existingTexts = new Set(generated.map((g) => g.text));
+        for (const q of fallbackPool) {
+          if (generated.length >= safeCount) break;
+          if (existingTexts.has(q.text)) continue;
+          generated.push({
+            ...q,
+            id: uid(),
+            timeLimit: 30,
+            options: q.options.map((o) => ({ ...o, id: oid() })),
+          });
+        }
+      }
     }
 
-    return NextResponse.json({ success: true, data: generated });
+    return NextResponse.json({ success: true, data: generated, source: 'smart-bank' });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Error al generar preguntas';
     return NextResponse.json({ success: false, error: message }, { status: 500 });
