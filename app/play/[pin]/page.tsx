@@ -75,8 +75,9 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
   } | null>(null);
 
   // Timer
-  const [timeLeft, setTimeLeft] = useState(20);
+  const [timeLeft, setTimeLeft] = useState(30);
   const [questionStartTime, setQuestionStartTime] = useState<number>(Date.now());
+  const [timedOutQuestionId, setTimedOutQuestionId] = useState<string | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
   // Audio controls (muted by default on student devices to keep classroom quiet)
@@ -221,7 +222,11 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
             setPlayerId(null);
             setFeedback(null);
             setCurrentIdx(0);
-          } else if (!feedback && currentIdx < p.currentQuestionIndex) {
+          } else if (
+            data.data.settings?.paceMode !== 'teacher' &&
+            !feedback &&
+            currentIdx < p.currentQuestionIndex
+          ) {
             setCurrentIdx(p.currentQuestionIndex);
           }
 
@@ -285,15 +290,33 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
           // Sync with Teacher-Paced mode
           if (data.data.settings?.paceMode === 'teacher' && data.data.status === 'active') {
             const teacherIdx = data.data.teacherCurrentIndex ?? 0;
+            const teacherQ = data.data.questions?.[teacherIdx];
             if (teacherIdx > currentIdx) {
               timerArmedRef.current = false;
+              const override = data.data.settings?.questionDuration;
+              const nextDur =
+                override === -1
+                  ? -1
+                  : override && override > 0
+                  ? override
+                  : teacherQ?.timeLimit || 30;
+              setTimedOutQuestionId(null);
+              setTimeLeft(nextDur);
+              setQuestionStartTime(Date.now());
               setFeedback(null);
               setSelectedOptionId(null);
               setHiddenOptionIds([]);
               setIsDoubleExpActive(false);
               setParalyzedSec(0);
               setCurrentIdx(teacherIdx);
-            } else if (data.data.questionClosed && !feedback && !answering) {
+            } else if (
+              teacherIdx === currentIdx &&
+              data.data.questionClosed &&
+              !feedback &&
+              !answering &&
+              teacherQ &&
+              !p?.answers.some((a) => a.questionId === teacherQ.id)
+            ) {
               timerArmedRef.current = false;
               submitAnswer('');
             }
@@ -374,9 +397,10 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
   // Ordered questions & options per player (supports host shuffle settings)
   const orderedQuestions: Question[] = useMemo(() => {
     if (!session?.questions) return [];
-    const baseQuestions = session.settings?.shuffleQuestions && playerId
-      ? seededShuffle(session.questions, `${pin}-${playerId}-q`)
-      : session.questions;
+    const baseQuestions =
+      session.settings?.shuffleQuestions && session.settings?.paceMode !== 'teacher' && playerId
+        ? seededShuffle(session.questions, `${pin}-${playerId}-q`)
+        : session.questions;
 
     if (session.settings?.shuffleOptions && playerId) {
       return baseQuestions.map((q) => ({
@@ -400,6 +424,7 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
   // Setup question timer cleanly without race conditions
   useEffect(() => {
     timerArmedRef.current = false;
+    setTimedOutQuestionId(null);
     if (!session || session.status !== 'active' || !playerId || feedback) {
       if (timerRef.current) clearInterval(timerRef.current);
       return;
@@ -407,6 +432,7 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
 
     if (!currentQuestion) return;
 
+    const qId = currentQuestion.id;
     const duration = getQuestionDuration(currentQuestion);
     setTimeLeft(duration);
     setQuestionStartTime(Date.now());
@@ -418,7 +444,14 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
 
     timerArmedRef.current = true;
     timerRef.current = setInterval(() => {
-      setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      setTimeLeft((prev) => {
+        if (prev <= 1) {
+          if (timerRef.current) clearInterval(timerRef.current);
+          setTimedOutQuestionId(qId);
+          return 0;
+        }
+        return prev - 1;
+      });
     }, 1000);
 
     return () => {
@@ -427,21 +460,21 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
     };
   }, [session?.status, currentIdx, playerId, feedback, currentQuestion?.id, session?.settings?.questionDuration]);
 
-  // Trigger timeout submission cleanly ONLY when timer was armed for this question
+  // Trigger timeout submission ONLY for the exact question whose countdown reached 0
   useEffect(() => {
     if (
-      timerArmedRef.current &&
-      timeLeft === 0 &&
+      timedOutQuestionId &&
+      currentQuestion &&
+      timedOutQuestionId === currentQuestion.id &&
       session?.status === 'active' &&
       playerId &&
       !feedback &&
       !answering
     ) {
-      timerArmedRef.current = false;
-      if (timerRef.current) clearInterval(timerRef.current);
+      setTimedOutQuestionId(null);
       submitAnswer('');
     }
-  }, [timeLeft, session?.status, playerId, feedback, answering]);
+  }, [timedOutQuestionId, currentQuestion?.id, session?.status, playerId, feedback, answering]);
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
