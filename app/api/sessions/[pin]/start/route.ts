@@ -41,6 +41,8 @@ export async function POST(
     session.startedAt = Date.now();
     session.teacherCurrentIndex = 0;
     session.questionClosed = false;
+    session.questionStartedAt = Date.now();
+    session.questionExtraSeconds = 0;
     session.bonusTimePulse = null;
 
     if (session.settings?.bossModeEnabled) {

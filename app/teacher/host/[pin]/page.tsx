@@ -53,6 +53,13 @@ export default function HostGamePage({ params }: { params: Promise<{ pin: string
   const lastBossHitIdRef = useRef<string | null>(null);
   const bossDefeatCelebratedRef = useRef<boolean>(false);
   const [bossShaking, setBossShaking] = useState(false);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (session?.status !== 'active') return;
+    const t = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [session?.status]);
 
   const toggleSound = () => {
     const next = !soundEnabled;
@@ -861,6 +868,17 @@ export default function HostGamePage({ params }: { params: Promise<{ pin: string
               </div>
 
               <div className="flex items-center gap-3 flex-wrap">
+                {session.startedAt && (() => {
+                  const elapsedSec = Math.max(0, Math.floor((nowTick - session.startedAt) / 1000));
+                  const mm = String(Math.floor(elapsedSec / 60)).padStart(2, '0');
+                  const ss = String(elapsedSec % 60).padStart(2, '0');
+                  return (
+                    <span className="px-3 py-1.5 rounded-xl bg-slate-950 border border-sky-400/40 text-sky-300 font-mono font-black text-xs flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-sky-400" />
+                      <span>{mm}:{ss}</span>
+                    </span>
+                  );
+                })()}
                 <button
                   type="button"
                   disabled={controlLoading}
@@ -951,13 +969,49 @@ export default function HostGamePage({ params }: { params: Promise<{ pin: string
                 ? playersList.filter((p) => p.answers.some((a) => a.questionId === activeQ.id)).length
                 : 0;
               const isLastQ = tIdx + 1 >= session.questions.length;
+              const overrideDur = session.settings?.questionDuration;
+              const isUnlimited = overrideDur === -1;
+              const baseDur =
+                overrideDur && overrideDur > 0 ? overrideDur : activeQ?.timeLimit || 30;
+              const totalDur = baseDur + (session.questionExtraSeconds || 0);
+              const qStart = session.questionStartedAt || session.startedAt || nowTick;
+              const elapsedQ = Math.max(0, Math.floor((nowTick - qStart) / 1000));
+              const remainingQ = isUnlimited ? -1 : Math.max(0, totalDur - elapsedQ);
+              const allAnswered = playersList.length > 0 && answeredCurrentCount >= playersList.length;
+              const ratioQ = isUnlimited ? 1 : Math.min(1, remainingQ / Math.max(1, totalDur));
 
               return (
                 <div className="bg-gradient-to-r from-emerald-950/70 via-slate-900 to-sky-950/70 border-2 border-emerald-400/60 rounded-2xl p-4 shadow-xl space-y-3">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="px-2.5 py-1 rounded-lg bg-emerald-400 text-slate-950 font-black text-xs font-pokemon">
                         PREGUNTA {tIdx + 1} / {session.questions.length}
+                      </span>
+                      <span
+                        className={`px-2.5 py-1 rounded-lg font-black text-xs font-pokemon flex items-center gap-1 border ${
+                          session.questionClosed || allAnswered
+                            ? 'bg-slate-800 text-slate-300 border-slate-700'
+                            : isUnlimited
+                            ? 'bg-sky-500/20 text-sky-300 border-sky-400/50'
+                            : remainingQ <= 8
+                            ? 'bg-red-500/25 text-red-300 border-red-400 animate-pulse'
+                            : remainingQ <= totalDur * 0.5
+                            ? 'bg-amber-400/20 text-amber-300 border-amber-400/50'
+                            : 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50'
+                        }`}
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>
+                          {session.questionClosed
+                            ? 'Cerrada'
+                            : allAnswered
+                            ? 'Todos respondieron'
+                            : isUnlimited
+                            ? '∞ Sin límite'
+                            : remainingQ === 0
+                            ? '0s (Tiempo agotado)'
+                            : `${remainingQ}s`}
+                        </span>
                       </span>
                       <span className="text-xs font-bold text-emerald-200 font-pokemon">
                         Han respondido: {answeredCurrentCount} / {playersList.length}
@@ -989,6 +1043,21 @@ export default function HostGamePage({ params }: { params: Promise<{ pin: string
                       </button>
                     </div>
                   </div>
+                  {/* Live Question Countdown Bar for Teacher & Projector */}
+                  {!isUnlimited && !session.questionClosed && !allAnswered && (
+                    <div className="w-full h-3 rounded-full bg-slate-950 p-0.5 border border-slate-700 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-1000 ${
+                          remainingQ <= 8
+                            ? 'hp-bar-red'
+                            : ratioQ <= 0.5
+                            ? 'hp-bar-yellow'
+                            : 'hp-bar-green'
+                        }`}
+                        style={{ width: `${Math.max(0, ratioQ * 100)}%` }}
+                      />
+                    </div>
+                  )}
                   {activeQ && (
                     <div className="bg-slate-950/80 rounded-2xl p-4 border border-slate-800 space-y-3">
                       <div className="flex flex-col sm:flex-row items-center gap-4">

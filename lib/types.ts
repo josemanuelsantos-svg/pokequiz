@@ -129,6 +129,8 @@ export interface Session {
   activeWeather?: ActiveWeather | null;
   teacherCurrentIndex?: number;
   questionClosed?: boolean;
+  questionStartedAt?: number;
+  questionExtraSeconds?: number;
   bonusTimePulse?: { id: string; seconds: number; createdAt: number } | null;
   boss?: BossState | null;
 }

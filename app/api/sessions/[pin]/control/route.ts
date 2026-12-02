@@ -16,6 +16,7 @@ export async function POST(
 
     if (action === 'add_time') {
       const addSec = typeof seconds === 'number' && seconds > 0 ? seconds : 15;
+      session.questionExtraSeconds = (session.questionExtraSeconds || 0) + addSec;
       session.bonusTimePulse = {
         id: 'bt_' + Math.random().toString(36).substring(2, 9),
         seconds: addSec,
@@ -33,6 +34,8 @@ export async function POST(
       } else {
         session.teacherCurrentIndex = nextIdx;
         session.questionClosed = false;
+        session.questionStartedAt = Date.now();
+        session.questionExtraSeconds = 0;
       }
     } else {
       return NextResponse.json({ success: false, error: 'Acción no válida' }, { status: 400 });

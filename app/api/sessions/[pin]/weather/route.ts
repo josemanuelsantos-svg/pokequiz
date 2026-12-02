@@ -29,6 +29,9 @@ export async function POST(
       activatedAt: now,
       expiresAt: now + 25000,
     };
+    if (chosen === 'rain') {
+      session.questionExtraSeconds = (session.questionExtraSeconds || 0) + 5;
+    }
 
     SessionStore.update(session);
     return NextResponse.json({ success: true, data: session.activeWeather });
