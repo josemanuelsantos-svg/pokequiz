@@ -549,7 +549,7 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
           unlockPokemonInPokedex(data.data.evolvedTo.pokeId || extractPokeIdFromUrl(data.data.evolvedTo.toArtwork), Boolean(myPlayer?.isShiny || data.data.shinyUnlocked));
           sounds.playFanfare();
           confetti({ particleCount: 90, spread: 80, origin: { y: 0.55 } });
-          setTimeout(() => setEvolutionEvent(null), 3200);
+          setTimeout(() => setEvolutionEvent(null), 4000);
         }
         if (data.data.isCorrect) {
           if (data.data.streak >= 2 && data.data.streak % 2 === 0) {
@@ -671,7 +671,7 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
                 setEvolutionEvent(d.data);
                 sounds.playFanfare();
                 confetti({ particleCount: 95, spread: 85, origin: { y: 0.55 } });
-                setTimeout(() => setEvolutionEvent(null), 3200);
+                setTimeout(() => setEvolutionEvent(null), 4000);
                 fetchSession();
               }
             } catch {

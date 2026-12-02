@@ -205,3 +205,51 @@
 .animate-fire-bg {
   animation: fire-flash-bg 0.6s ease-in-out infinite;
 }
+
+/* Authentic Pokémon Evolution Sequence Animations */
+@keyframes evo-rays-spin {
+  0% { transform: rotate(0deg) scale(1); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+
+.animate-evo-rays {
+  animation: evo-rays-spin 12s linear infinite;
+}
+
+@keyframes evo-morph-pulse {
+  0%, 100% { transform: scale(0.92); filter: brightness(0) invert(1) drop-shadow(0 0 22px rgba(255, 255, 255, 0.95)); }
+  50% { transform: scale(1.16); filter: brightness(0) invert(1) drop-shadow(0 0 42px rgba(125, 211, 252, 1)); }
+}
+
+.animate-evo-morph {
+  animation: evo-morph-pulse 0.38s ease-in-out infinite;
+}
+
+@keyframes evo-burst-ring {
+  0% { transform: scale(0.2); opacity: 1; border-width: 8px; }
+  100% { transform: scale(2.4); opacity: 0; border-width: 1px; }
+}
+
+.animate-evo-ring {
+  animation: evo-burst-ring 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes evo-reveal-pop {
+  0% { transform: scale(0.35); opacity: 0; filter: brightness(4) saturate(0); }
+  55% { transform: scale(1.14); opacity: 1; filter: brightness(1.4) saturate(1.2); }
+  100% { transform: scale(1); opacity: 1; filter: brightness(1) saturate(1); }
+}
+
+.animate-evo-reveal {
+  animation: evo-reveal-pop 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes evo-white-flash {
+  0% { opacity: 0; }
+  35% { opacity: 0.95; }
+  100% { opacity: 0; }
+}
+
+.animate-evo-flash {
+  animation: evo-white-flash 0.7s ease-out forwards;
+}
