@@ -72,7 +72,16 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
     explanation?: string;
     totalScore: number;
     streak: number;
+    currentQuestionIndex?: number;
   } | null>(null);
+
+  // Live refs so async polling (fetchSession) never reads stale closures
+  const feedbackRef = useRef(feedback);
+  feedbackRef.current = feedback;
+  const currentIdxRef = useRef(currentIdx);
+  currentIdxRef.current = currentIdx;
+  const answeringRef = useRef(answering);
+  answeringRef.current = answering;
 
   // Timer
   const [timeLeft, setTimeLeft] = useState(30);
@@ -224,8 +233,9 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
             setCurrentIdx(0);
           } else if (
             data.data.settings?.paceMode !== 'teacher' &&
-            !feedback &&
-            currentIdx < p.currentQuestionIndex
+            !feedbackRef.current &&
+            !answeringRef.current &&
+            currentIdxRef.current < p.currentQuestionIndex
           ) {
             setCurrentIdx(p.currentQuestionIndex);
           }
@@ -291,7 +301,7 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
           if (data.data.settings?.paceMode === 'teacher' && data.data.status === 'active') {
             const teacherIdx = data.data.teacherCurrentIndex ?? 0;
             const teacherQ = data.data.questions?.[teacherIdx];
-            if (teacherIdx > currentIdx) {
+            if (teacherIdx !== currentIdxRef.current) {
               timerArmedRef.current = false;
               const override = data.data.settings?.questionDuration;
               const nextDur =
@@ -310,10 +320,10 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
               setParalyzedSec(0);
               setCurrentIdx(teacherIdx);
             } else if (
-              teacherIdx === currentIdx &&
+              teacherIdx === currentIdxRef.current &&
               data.data.questionClosed &&
-              !feedback &&
-              !answering &&
+              !feedbackRef.current &&
+              !answeringRef.current &&
               teacherQ &&
               !p?.answers.some((a) => a.questionId === teacherQ.id)
             ) {
@@ -336,7 +346,7 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
     fetchSession();
     const interval = setInterval(fetchSession, 1800);
     return () => clearInterval(interval);
-  }, [pin, playerId, feedback, currentIdx]);
+  }, [pin, playerId]);
 
   // Countdown for paralysis lock (3 seconds)
   useEffect(() => {
@@ -571,18 +581,25 @@ export default function StudentPlayPage({ params }: { params: Promise<{ pin: str
   };
 
   const handleNextQuestion = () => {
-    if (!session) return;
+    if (!session || !feedbackRef.current) return;
     sounds.playClick();
     timerArmedRef.current = false;
-    const nextQ = orderedQuestions[currentIdx + 1];
+    setTimedOutQuestionId(null);
+    // Use exact server-confirmed answered count so double-clicks or polling races can NEVER skip a question!
+    const nextIdx =
+      typeof feedbackRef.current.currentQuestionIndex === 'number'
+        ? feedbackRef.current.currentQuestionIndex
+        : currentIdxRef.current + 1;
+    const nextQ = orderedQuestions[nextIdx];
     const nextDur = getQuestionDuration(nextQ);
+    feedbackRef.current = null;
     setTimeLeft(nextDur);
     setQuestionStartTime(Date.now());
     setSelectedOptionId(null);
     setHiddenOptionIds([]);
     setIsDoubleExpActive(false);
     setParalyzedSec(0);
-    setCurrentIdx(prev => prev + 1);
+    setCurrentIdx(nextIdx);
     setFeedback(null);
   };
 
