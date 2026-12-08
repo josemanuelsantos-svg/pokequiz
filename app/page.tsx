@@ -133,13 +133,17 @@ export default function HomePage() {
           <span>¡Elige tu Pokémon, responde a tu ritmo y conquista el Gimnasio!</span>
         </div>
 
-        <h1 className="text-4xl md:text-6xl font-black text-white tracking-tight mb-3 font-pokemon uppercase drop-shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
+        <h1 className="text-4xl md:text-6xl font-black text-white tracking-tight mb-2 font-pokemon uppercase drop-shadow-[0_4px_16px_rgba(0,0,0,0.6)]">
           ¡Conviértete en{' '}
           <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-yellow-400 to-orange-400">
             Maestro Pokémon
           </span>
           !
         </h1>
+
+        <p className="text-amber-300 text-sm md:text-lg max-w-2xl mb-2 font-black font-pokemon tracking-wide drop-shadow">
+          Pero recuerda que hasta un maestro o un entrenador Pokémon debe sumisión al líder
+        </p>
 
         <p className="text-sky-100/85 text-sm md:text-base max-w-xl mb-7 font-medium">
           Batallas educativas en clase con ataques súper efectivos, comodines en tu mochila y clasificación en tiempo real en la pizarra.
